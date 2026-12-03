@@ -1830,7 +1830,7 @@
             }
         });
 
-        async function finalizarPedidoEntrada() {
+/*        async function finalizarPedidoEntrada() {
             if (usuarioLogado === 'Convidado') {
                 alert("O perfil Convidado não possui permissão para gravar/finalizar notas.");
                 return;
@@ -1967,6 +1967,93 @@
                 alert("Erro ao finalizar nota de entrada: " + err.message);
             }
         }
+*/
+
+async function finalizarPedidoEntrada() {
+    if (usuarioLogado === 'Convidado') {
+        alert("O perfil Convidado não possui permissão para gravar/finalizar notas.");
+        return;
+    }
+
+    if (itensPedido.length === 0) {
+        alert("Adicione pelo menos um item ao pedido antes de finalizar.");
+        return;
+    }
+
+    const fornecedor = document.getElementById('input-fornecedor').value.trim();
+    if (!fornecedor) {
+        alert("Por favor, informe o nome do fornecedor.");
+        document.getElementById('input-fornecedor').focus();
+        return;
+    }
+
+    // Loja de compra opcional (não bloqueia gravação nem altera estoque)
+    const lojaCompra = document.getElementById('select-loja-compra').value.trim() || 'Abastecimento';
+
+    try {
+        const { data: cloudData, error } = await supabaseClient.from('nexxa_store').select('*');
+        if (error) throw error;
+
+        let regEntradas = cloudData.find(d => String(d.id || '').trim().toLowerCase() === 'entradas');
+        let entradasData = {};
+
+        if (regEntradas && regEntradas.data && !Array.isArray(regEntradas.data)) {
+            entradasData = regEntradas.data;
+        }
+
+        let numPedidoValidado = numeroPedidoAtual;
+        let numAtualStr = String(numPedidoValidado).padStart(4, '0');
+
+        let pedidoJaExiste = Object.values(entradasData).some(nota => nota.numeroPedido === numAtualStr);
+        while (pedidoJaExiste) {
+            numPedidoValidado++;
+            numAtualStr = String(numPedidoValidado).padStart(4, '0');
+            pedidoJaExiste = Object.values(entradasData).some(nota => nota.numeroPedido === numAtualStr);
+        }
+
+        numeroPedidoAtual = numPedidoValidado;
+
+        const notaKey = "NOTA_" + Date.now();
+        entradasData[notaKey] = {
+            numeroPedido: numAtualStr,
+            fornecedor: fornecedor,
+            lojaCompra: lojaCompra,
+            usuarioEmissor: usuarioLogado,
+            dataFinalizacao: new Date().toISOString(),
+            itens: itensPedido,
+            totalGeral: itensPedido.reduce((acc, i) => acc + i.subtotal, 0)
+        };
+
+        const { error: upsertError } = await supabaseClient
+            .from('nexxa_store')
+            .upsert({ id: 'entradas', data: entradasData });
+
+        if (upsertError) throw upsertError;
+
+        regEntradasBase = { id: 'entradas', data: entradasData };
+
+        alert(`Pedido #${numAtualStr} gravado com sucesso por ${usuarioLogado}!`);
+
+        delete rascunhos[String(numeroPedidoAtual)];
+        localStorage.setItem('nexxa_rascunhos_pedidos', JSON.stringify(rascunhos));
+
+        numeroPedidoAtual = obterProximoNumeroLivre();
+        localStorage.setItem('nexxa_num_pedido', numeroPedidoAtual);
+
+        itensPedido = [];
+        document.getElementById('input-fornecedor').value = '';
+        document.getElementById('select-loja-compra').value = '';
+
+        carregarPedidoAtual();
+        atualizarListaPendentes();
+        limparConsultaProduto();
+        renderizarHistoricoCompras();
+
+    } catch (err) {
+        console.error("Erro detalhado:", err);
+        alert("Erro ao gravar pedido: " + err.message);
+    }
+}
 
         // ==========================================
         // HISTÓRICO DE COMPRAS E DETALHAMENTO POR LOJA
